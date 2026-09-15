@@ -1,11 +1,13 @@
 import type { CRDTState, Role } from '../types'
 
-const LAST_SESSION_KEY = 'planning-poker:last-session'
+const SESSIONS_KEY = 'planning-poker:sessions'
+const LEGACY_LAST_SESSION_KEY = 'planning-poker:last-session'
 
 export interface StoredSession {
   mode: 'create' | 'join'
   roomId: string
   roomName?: string
+  savedAt: number
   user: {
     id: string
     name: string
@@ -14,30 +16,86 @@ export interface StoredSession {
   }
 }
 
-export function saveLastSession(session: StoredSession): void {
-  localStorage.setItem(LAST_SESSION_KEY, JSON.stringify(session))
+type StoredSessionsByRoom = Record<string, StoredSession>
+
+function isValidStoredSession(value: unknown): value is StoredSession {
+  const session = value as StoredSession | null | undefined
+  return Boolean(session && session.roomId && session.user?.id && session.user?.name)
 }
 
-export function loadLastSession(): StoredSession | null {
-  const raw = localStorage.getItem(LAST_SESSION_KEY)
-  if (!raw) {
-    return null
+// One-time migration from the old single "last session" key to the per-room map,
+// so a browser that already had a session saved doesn't lose its identity.
+function migrateLegacySession(): StoredSessionsByRoom {
+  const legacyRaw = localStorage.getItem(LEGACY_LAST_SESSION_KEY)
+  localStorage.removeItem(LEGACY_LAST_SESSION_KEY)
+  if (!legacyRaw) {
+    return {}
   }
 
   try {
-    const parsed = JSON.parse(raw) as StoredSession
-    if (!parsed.roomId || !parsed.user?.id || !parsed.user?.name) {
-      return null
+    const legacy = JSON.parse(legacyRaw) as Partial<StoredSession>
+    if (!isValidStoredSession(legacy)) {
+      return {}
     }
 
-    return parsed
+    const migrated: StoredSessionsByRoom = {
+      [legacy.roomId]: { ...legacy, savedAt: legacy.savedAt ?? Date.now() },
+    }
+    localStorage.setItem(SESSIONS_KEY, JSON.stringify(migrated))
+    return migrated
   } catch {
-    return null
+    return {}
   }
 }
 
-export function clearLastSession(): void {
-  localStorage.removeItem(LAST_SESSION_KEY)
+function readSessionsByRoom(): StoredSessionsByRoom {
+  const raw = localStorage.getItem(SESSIONS_KEY)
+  if (!raw) {
+    return migrateLegacySession()
+  }
+
+  try {
+    const parsed = JSON.parse(raw) as StoredSessionsByRoom
+    return parsed && typeof parsed === 'object' ? parsed : {}
+  } catch {
+    return {}
+  }
+}
+
+function writeSessionsByRoom(sessions: StoredSessionsByRoom): void {
+  localStorage.setItem(SESSIONS_KEY, JSON.stringify(sessions))
+}
+
+/** Persist the local identity used for a specific room, keyed by room ID. */
+export function saveSession(session: Omit<StoredSession, 'savedAt'>): void {
+  const sessions = readSessionsByRoom()
+  sessions[session.roomId] = { ...session, savedAt: Date.now() }
+  writeSessionsByRoom(sessions)
+}
+
+/** Look up the locally stored identity for a specific room, if any. */
+export function loadSession(roomId: string): StoredSession | null {
+  const stored = readSessionsByRoom()[roomId]
+  return isValidStoredSession(stored) ? stored : null
+}
+
+/** Most recently used stored session across all rooms, for the generic "resume" prompt. */
+export function loadMostRecentSession(): StoredSession | null {
+  const sessions = Object.values(readSessionsByRoom()).filter(isValidStoredSession)
+  if (sessions.length === 0) {
+    return null
+  }
+
+  return sessions.reduce((latest, current) => (current.savedAt > latest.savedAt ? current : latest))
+}
+
+/** Forget the locally stored identity for a specific room. */
+export function clearSession(roomId: string): void {
+  const sessions = readSessionsByRoom()
+  if (roomId in sessions) {
+    delete sessions[roomId]
+    writeSessionsByRoom(sessions)
+  }
 }
 
 export function buildSessionExportRows(state: CRDTState): Array<Record<string, string>> {

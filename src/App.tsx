@@ -22,9 +22,10 @@ import {
 import {
   buildSessionCsv,
   buildSessionJson,
-  clearLastSession,
-  loadLastSession,
-  saveLastSession,
+  clearSession,
+  loadMostRecentSession,
+  loadSession,
+  saveSession,
   type StoredSession,
 } from './utils/session'
 import { trackError, trackEvent } from './utils/telemetry'
@@ -55,6 +56,17 @@ interface RevealState {
   revealedAt?: number
 }
 
+// Rehydrate a session from a locally stored identity (same participant id/role),
+// so rejoining a known room reuses the person instead of creating a new one.
+function sessionFromStored(stored: StoredSession): Session {
+  return {
+    mode: stored.mode,
+    roomId: stored.roomId,
+    roomName: stored.roomName,
+    user: { ...stored.user, online: true, joinedAt: Date.now() },
+  }
+}
+
 function AppShell(): React.ReactElement {
   const navigate = useNavigate()
   const location = useLocation()
@@ -68,7 +80,14 @@ function AppShell(): React.ReactElement {
   const [joinRole, setJoinRole] = useState<Role>('voter')
   const lobbyView: 'join' | 'create' = location.pathname === '/create-room' ? 'create' : 'join'
 
-  const [session, setSession] = useState<Session | null>(null)
+  const [session, setSession] = useState<Session | null>(() => {
+    if (!routeRoomId) {
+      return null
+    }
+
+    const stored = loadSession(routeRoomId)
+    return stored ? sessionFromStored(stored) : null
+  })
   const [restorableSession, setRestorableSession] = useState<StoredSession | null>(null)
   const [snapshot, setSnapshot] = useState<CRDTState | undefined>(undefined)
   const [connectionStatus, setConnectionStatus] = useState<'connected' | 'disconnected'>('disconnected')
@@ -95,7 +114,11 @@ function AppShell(): React.ReactElement {
   const previousAwarenessUsersRef = useRef<Set<string>>(new Set())
 
   useEffect(() => {
-    setRestorableSession(loadLastSession())
+    setRestorableSession(loadMostRecentSession())
+
+    if (routeRoomId && session) {
+      trackEvent('session_auto_resumed', { roomId: routeRoomId, mode: session.mode })
+    }
 
     const onWindowError = (event: ErrorEvent): void => {
       trackError(event.error ?? event.message, { source: 'window.error' })
@@ -121,7 +144,7 @@ function AppShell(): React.ReactElement {
       return
     }
 
-    const persisted: StoredSession = {
+    const persisted: Omit<StoredSession, 'savedAt'> = {
       mode: session.mode,
       roomId: session.roomId,
       roomName: session.roomName,
@@ -133,8 +156,8 @@ function AppShell(): React.ReactElement {
       },
     }
 
-    saveLastSession(persisted)
-    setRestorableSession(persisted)
+    saveSession(persisted)
+    setRestorableSession(loadSession(session.roomId))
   }, [session])
 
   useEffect(() => {
@@ -549,6 +572,16 @@ function AppShell(): React.ReactElement {
       return
     }
 
+    // Reuse the existing local identity for this room if we have one (e.g. the
+    // facilitator reopening their own room), instead of joining as a new person.
+    const stored = loadSession(normalizedRoom)
+    if (stored) {
+      setSession(sessionFromStored(stored))
+      trackEvent('session_restored', { roomId: normalizedRoom, mode: stored.mode })
+      setErrorMessage(null)
+      return
+    }
+
     const user = createUser(trimmedName, joinRole)
     setSession({
       mode: 'join',
@@ -747,22 +780,14 @@ function AppShell(): React.ReactElement {
       return
     }
 
-    setSession({
-      mode: restorableSession.mode,
-      roomId: restorableSession.roomId,
-      roomName: restorableSession.roomName,
-      user: {
-        ...restorableSession.user,
-        online: true,
-        joinedAt: Date.now(),
-      },
-    })
-
+    setSession(sessionFromStored(restorableSession))
     trackEvent('session_restored', { roomId: restorableSession.roomId, mode: restorableSession.mode })
   }
 
   const forgetStoredSession = (): void => {
-    clearLastSession()
+    if (restorableSession) {
+      clearSession(restorableSession.roomId)
+    }
     setRestorableSession(null)
     trackEvent('stored_session_cleared')
   }
