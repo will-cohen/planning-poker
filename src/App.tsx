@@ -448,11 +448,11 @@ function AppShell(): React.ReactElement {
     // Calculate average
     const average = numericVotes.reduce((sum, val) => sum + val, 0) / numericVotes.length
 
-    // Calculate median
+    // Low median: for an even vote count this picks the lower of the two middle
+    // votes instead of interpolating between them, so it's always an actual cast
+    // vote (e.g. 5, not 6.5) and doesn't collapse to the average for 2 voters.
     const sorted = [...numericVotes].sort((a, b) => a - b)
-    const median = sorted.length % 2 === 0
-      ? (sorted[sorted.length / 2 - 1] + sorted[sorted.length / 2]) / 2
-      : sorted[Math.floor(sorted.length / 2)]
+    const median = sorted[Math.floor((sorted.length - 1) / 2)]
 
     return {
       voteCounts: Array.from(voteCounts.entries())
