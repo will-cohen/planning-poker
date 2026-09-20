@@ -10,7 +10,15 @@ export default defineConfig(({ command }) => ({
   plugins: [react()],
   server: {
     port: 5173,
-    strictPort: false,
+    // 11ty's dev layout hardcodes this port when linking to the dev server,
+    // so fail fast instead of silently moving to another port.
+    strictPort: true,
+    cors: true,
+    // The HTML page is served by 11ty (port 8080), not Vite. Without this,
+    // Vite emits root-relative asset URLs (e.g. `/src/people/foo.svg`) that
+    // resolve against the 11ty origin instead of the Vite dev server and
+    // 404. Setting `origin` makes Vite emit absolute URLs to itself.
+    origin: 'http://localhost:5173',
   },
   build: {
     outDir: 'dist/assets',
