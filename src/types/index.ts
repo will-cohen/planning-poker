@@ -113,6 +113,15 @@ export interface ActiveVotableInput {
   votableId: string
 }
 
+export interface StartCountdownInput {
+  votableId: string
+  revealAt: number
+}
+
+export interface CancelCountdownInput {
+  votableId: string
+}
+
 export interface JoinRoomInput {
   user: User
 }
@@ -157,6 +166,8 @@ export type CRDTAction =
   | { type: 'resetVotes'; payload: ResetVotesInput }
   | { type: 'finalizeEstimate'; payload: FinalizeEstimateInput }
   | { type: 'setActiveVotable'; payload: ActiveVotableInput }
+  | { type: 'startCountdown'; payload: StartCountdownInput }
+  | { type: 'cancelCountdown'; payload: CancelCountdownInput }
 
 // Backward-compatible aliases while the app transitions to the new model.
 export type Participant = User

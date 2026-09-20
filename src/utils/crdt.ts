@@ -6,6 +6,7 @@ import * as Y from 'yjs'
 
 import type {
   ActiveVotableInput,
+  CancelCountdownInput,
   CRDTAction,
   CRDTState,
   CreateRoomInput,
@@ -21,6 +22,7 @@ import type {
   RevealVotesInput,
   Role,
   Room,
+  StartCountdownInput,
   SubmitVoteInput,
   User,
   Votable,
@@ -322,6 +324,7 @@ export function revealVotes(ydoc: Y.Doc, votableId: string, revealedBy: string):
   ydoc.transact(() => {
     const shared = getSharedCollections(ydoc)
     setRevealState(shared, votableId, true, revealedBy)
+    shared.uiState.delete(`countdown:${votableId}`)
   })
 }
 
@@ -348,6 +351,7 @@ export function resetVotes(ydoc: Y.Doc, votableId: string): void {
     voteKeysToDelete.forEach((key) => shared.votes.delete(key))
 
     setRevealState(shared, votableId, false)
+    shared.uiState.delete(`countdown:${votableId}`)
   })
 }
 
@@ -373,6 +377,27 @@ export function setActiveVotable(ydoc: Y.Doc, votableId: string): void {
   ydoc.transact(() => {
     const shared = getSharedCollections(ydoc)
     shared.uiState.set('activeVotableId', votableId)
+  })
+}
+
+/**
+ * Schedule a shared auto-reveal countdown once every expected voter has
+ * submitted, so all peers can render the same "revealing in Ns" moment.
+ */
+export function startCountdown(ydoc: Y.Doc, votableId: string, revealAt: number): void {
+  ydoc.transact(() => {
+    const shared = getSharedCollections(ydoc)
+    shared.uiState.set(`countdown:${votableId}`, { revealAt })
+  })
+}
+
+/**
+ * Cancel a pending auto-reveal countdown (e.g. a vote count changed before it fired).
+ */
+export function cancelCountdown(ydoc: Y.Doc, votableId: string): void {
+  ydoc.transact(() => {
+    const shared = getSharedCollections(ydoc)
+    shared.uiState.delete(`countdown:${votableId}`)
   })
 }
 
@@ -479,6 +504,16 @@ export function dispatchCRDTAction(ydoc: Y.Doc, action: CRDTAction): CRDTState |
     case 'setActiveVotable': {
       const payload: ActiveVotableInput = action.payload
       setActiveVotable(ydoc, payload.votableId)
+      break
+    }
+    case 'startCountdown': {
+      const payload: StartCountdownInput = action.payload
+      startCountdown(ydoc, payload.votableId, payload.revealAt)
+      break
+    }
+    case 'cancelCountdown': {
+      const payload: CancelCountdownInput = action.payload
+      cancelCountdown(ydoc, payload.votableId)
       break
     }
     default: {

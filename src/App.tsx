@@ -56,6 +56,13 @@ interface RevealState {
   revealedAt?: number
 }
 
+interface CountdownState {
+  revealAt: number
+}
+
+// Grace period between the last vote coming in and the auto-reveal firing.
+const AUTO_REVEAL_COUNTDOWN_MS = 3000
+
 // Rehydrate a session from a locally stored identity (same participant id/role),
 // so rejoining a known room reuses the person instead of creating a new one.
 function sessionFromStored(stored: StoredSession): Session {
@@ -368,6 +375,19 @@ function AppShell(): React.ReactElement {
     return state as RevealState
   }, [snapshot, activeVotableId])
 
+  const countdownState = useMemo(() => {
+    if (!snapshot || !activeVotableId) {
+      return undefined
+    }
+
+    const state = snapshot.uiState.get(`countdown:${activeVotableId}`)
+    if (!state || typeof state !== 'object') {
+      return undefined
+    }
+
+    return state as CountdownState
+  }, [snapshot, activeVotableId])
+
   const allParticipants = useMemo(() => {
     if (!snapshot) {
       return [] as User[]
@@ -452,6 +472,27 @@ function AppShell(): React.ReactElement {
     return [snapshot.room.facilitator, ...snapshot.room.voters].filter((user) => user.role !== 'observer')
   }, [snapshot])
 
+  // Ticks while a countdown is pending so the "revealing in Ns" display stays live for everyone.
+  const [countdownTick, setCountdownTick] = useState(0)
+
+  useEffect(() => {
+    if (!countdownState) {
+      return
+    }
+
+    const intervalId = window.setInterval(() => setCountdownTick((tick) => tick + 1), 200)
+    return () => window.clearInterval(intervalId)
+  }, [countdownState])
+
+  const countdownSecondsRemaining = useMemo(() => {
+    if (!countdownState) {
+      return null
+    }
+
+    void countdownTick
+    return Math.max(0, Math.ceil((countdownState.revealAt - Date.now()) / 1000))
+  }, [countdownState, countdownTick])
+
   const inviteUrl = session ? createInviteUrl(session.roomId) : ''
   const onlineUserIds = useMemo(() => new Set(awarenessUsers.map((user) => user.id)), [awarenessUsers])
 
@@ -500,6 +541,45 @@ function AppShell(): React.ReactElement {
       setErrorMessage(`Action failed: ${action.type}`)
     }
   }, [])
+
+  // Facilitator-only: once every expected voter has submitted, schedule a shared
+  // auto-reveal countdown; cancel it if the vote count drops back below full again.
+  useEffect(() => {
+    if (!isFacilitator || !activeVotableId || !activeVotable) {
+      return
+    }
+
+    const allVotesSubmitted = expectedVoters.length > 0 && activeVotable.votes.length >= expectedVoters.length
+
+    if (allVotesSubmitted && !revealState.revealed && !countdownState) {
+      dispatchAction({
+        type: 'startCountdown',
+        payload: { votableId: activeVotableId, revealAt: Date.now() + AUTO_REVEAL_COUNTDOWN_MS },
+      })
+    } else if ((!allVotesSubmitted || revealState.revealed) && countdownState) {
+      dispatchAction({
+        type: 'cancelCountdown',
+        payload: { votableId: activeVotableId },
+      })
+    }
+  }, [isFacilitator, activeVotableId, activeVotable, expectedVoters, revealState.revealed, countdownState, dispatchAction])
+
+  // Facilitator-only: fire the actual reveal once the shared countdown deadline passes.
+  useEffect(() => {
+    if (!isFacilitator || !session || !activeVotableId || !countdownState || revealState.revealed) {
+      return
+    }
+
+    const remainingMs = countdownState.revealAt - Date.now()
+    const timeoutId = window.setTimeout(() => {
+      dispatchAction({
+        type: 'revealVotes',
+        payload: { votableId: activeVotableId, revealedBy: session.user.id },
+      })
+    }, Math.max(0, remainingMs))
+
+    return () => window.clearTimeout(timeoutId)
+  }, [isFacilitator, session, activeVotableId, countdownState, revealState.revealed, dispatchAction])
 
   const createUser = (name: string, role: Role): User => ({
     id: generateParticipantId(),
@@ -705,6 +785,18 @@ function AppShell(): React.ReactElement {
   }
 
   const handleSetActive = (votableId: string): void => {
+    if (!isFacilitator) {
+      return
+    }
+
+    // Switching away from an item cancels any auto-reveal countdown it left pending.
+    if (activeVotableId && activeVotableId !== votableId && countdownState && !revealState.revealed) {
+      dispatchAction({
+        type: 'cancelCountdown',
+        payload: { votableId: activeVotableId },
+      })
+    }
+
     dispatchAction({
       type: 'setActiveVotable',
       payload: { votableId },
@@ -1027,7 +1119,7 @@ function AppShell(): React.ReactElement {
                 {snapshot?.votables.map((item, index) => (
                   <div
                     key={item.id}
-                    className={`rounded-lg border-2 p-3 transition-all ${item.id === activeVotableId ? 'border-teal-500 bg-teal-100 shadow-md ring-2 ring-teal-300' : 'border-slate-200 bg-white hover:bg-slate-50'}`}
+                    className={`rounded-lg border-2 p-3 transition-all ${item.id === activeVotableId ? 'border-teal-500 bg-teal-100 shadow-md ring-2 ring-teal-300' : `border-slate-200 bg-white ${isFacilitator ? 'hover:bg-slate-50' : ''}`}`}
                   >
                     {editingId === item.id ? (
                       <div className="space-y-2">
@@ -1074,8 +1166,10 @@ function AppShell(): React.ReactElement {
                       <>
                         <button
                           type="button"
-                          className="text-left w-full"
+                          className={`text-left w-full ${isFacilitator ? '' : 'cursor-default'}`}
                           onClick={() => handleSetActive(item.id)}
+                          disabled={!isFacilitator}
+                          aria-label={isFacilitator ? `Set ${item.name} as the active item` : item.name}
                         >
                           <p className={`font-semibold ${item.id === activeVotableId ? 'text-teal-900 text-lg' : 'text-slate-900'}`}>{item.name}</p>
                           {item.description ? <p className={`text-sm mt-1 ${item.id === activeVotableId ? 'text-teal-800' : 'text-slate-600'}`}>{item.description}</p> : null}
@@ -1186,8 +1280,12 @@ function AppShell(): React.ReactElement {
               <div className="rounded-2xl border border-slate-200 bg-gradient-to-b from-slate-50 to-slate-100 p-4">
                 <div className="relative h-[560px] md:h-[600px]">
                   <div className="absolute left-1/2 top-1/2 w-[74%] h-[56%] -translate-x-1/2 -translate-y-1/2 rounded-[999px] border-[10px] border-emerald-800 bg-emerald-700 shadow-[inset_0_15px_35px_rgba(0,0,0,0.15)]" />
-                  <div className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 text-white/90 text-sm font-semibold tracking-wide">
-                    {revealState.revealed ? 'Votes Revealed' : `Votes: ${activeVotable?.votes.length ?? 0}/${tableParticipants.length}`}
+                  <div className={`absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 text-white/90 tracking-wide text-center ${countdownSecondsRemaining !== null && !revealState.revealed ? 'text-2xl font-black animate-pulse' : 'text-sm font-semibold'}`}>
+                    {revealState.revealed
+                      ? 'Votes Revealed'
+                      : countdownSecondsRemaining !== null
+                        ? `Revealing in ${countdownSecondsRemaining}…`
+                        : `Votes: ${activeVotable?.votes.length ?? 0}/${tableParticipants.length}`}
                   </div>
 
                   {tableParticipants.map((participant, index) => {
