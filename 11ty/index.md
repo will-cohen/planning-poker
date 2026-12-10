@@ -35,7 +35,7 @@ title: Planning Poker
       </div>
       <p class="mt-4 text-sm text-gray-500">
         Takes 10 seconds. No account, no credit card, no installs.
-        Facilitating? <a href="/app/create-room" class="font-semibold text-primary hover:text-blue-700">Create a room instead &rarr;</a>
+        Got a room ID from your facilitator? <a href="/app/join" class="font-semibold text-primary hover:text-blue-700">Join an existing room &rarr;</a>
       </p>
     </div>
   </div>
@@ -215,21 +215,21 @@ title: Planning Poker
     <h2 class="text-3xl md:text-4xl font-extrabold text-white">Ready to run your next estimation session?</h2>
 
     <p class="mt-4 text-lg text-blue-100 max-w-xl mx-auto">
-      Jump straight into the app and join your team's room in seconds. No signup required.
+      Create a room and share the link with your team in seconds. No signup required.
     </p>
     <div class="mt-8 flex flex-col sm:flex-row justify-center gap-4">
       <a
         href="/app/"
         class="inline-flex items-center justify-center gap-2 rounded-xl bg-white px-8 py-4 text-lg font-semibold text-primary shadow-lg hover:bg-blue-50 transition-colors"
       >
-        Join a Room
+        Create a Room
         <span aria-hidden="true">&rarr;</span>
       </a>
       <a
-        href="/app/create-room"
+        href="/app/join"
         class="inline-flex items-center justify-center gap-2 rounded-xl border border-blue-200 px-8 py-4 text-lg font-semibold text-white hover:bg-white/10 transition-colors"
       >
-        Create a Room
+        Join a Room
       </a>
     </div>
   </div>

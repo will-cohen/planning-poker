@@ -85,7 +85,8 @@ function AppShell(): React.ReactElement {
   const [roomName, setRoomName] = useState('Sprint Planning')
   const [joinRoomId, setJoinRoomId] = useState(() => routeRoomId)
   const [joinRole, setJoinRole] = useState<Role>('voter')
-  const lobbyView: 'join' | 'create' = location.pathname === '/create-room' ? 'create' : 'join'
+  // Creating a room is the default lobby; joining happens via /join or a direct /:roomId invite link.
+  const lobbyView: 'join' | 'create' = location.pathname === '/' ? 'create' : 'join'
 
   const [session, setSession] = useState<Session | null>(() => {
     if (!routeRoomId) {
@@ -613,12 +614,12 @@ function AppShell(): React.ReactElement {
   }, [session, currentParticipant, dispatchAction])
 
   const navigateToCreateRoom = (): void => {
-    navigate('/create-room')
+    navigate('/')
     setErrorMessage(null)
   }
 
   const navigateToJoinRoom = (): void => {
-    navigate('/')
+    navigate('/join')
     setErrorMessage(null)
   }
 
@@ -905,15 +906,7 @@ function AppShell(): React.ReactElement {
 
       {lobbyView === 'create' ? (
         <section className="bg-white rounded-2xl shadow-lg border border-gray-100 p-6">
-          <button
-            type="button"
-            onClick={navigateToJoinRoom}
-            className="text-sm font-medium text-primary hover:text-blue-700"
-            aria-label="Back to join a room"
-          >
-            &larr; Back to join a room
-          </button>
-          <h2 className="text-2xl font-bold text-gray-900 mt-3">Create a New Room</h2>
+          <h2 className="text-2xl font-bold text-gray-900">Create a New Room</h2>
           <p className="text-gray-600 mt-2">Start a new planning poker session as facilitator.</p>
           <div className="mt-5 space-y-3">
             <div className="flex items-center gap-4">
@@ -948,10 +941,29 @@ function AppShell(): React.ReactElement {
           >
             Create Room
           </button>
+          <p className="mt-4 text-center text-sm text-gray-600">
+            Have a room ID from your facilitator?{' '}
+            <button
+              type="button"
+              onClick={navigateToJoinRoom}
+              className="font-semibold text-primary hover:text-blue-700"
+              aria-label="Join an existing room instead"
+            >
+              Join an existing room
+            </button>
+          </p>
         </section>
       ) : (
         <section className="bg-white rounded-2xl shadow-lg border border-gray-100 p-6">
-          <h2 className="text-2xl font-bold text-gray-900">Join a Room</h2>
+          <button
+            type="button"
+            onClick={navigateToCreateRoom}
+            className="text-sm font-medium text-primary hover:text-blue-700"
+            aria-label="Back to create a room"
+          >
+            &larr; Back to create a room
+          </button>
+          <h2 className="text-2xl font-bold text-gray-900 mt-3">Join a Room</h2>
           <p className="text-gray-600 mt-2">Enter the room ID your facilitator shared with you.</p>
           <div className="mt-5 space-y-3">
             <div className="flex items-center gap-4">
@@ -998,17 +1010,6 @@ function AppShell(): React.ReactElement {
           >
             Join Room
           </button>
-          <p className="mt-4 text-center text-sm text-gray-600">
-            Facilitating this session?{' '}
-            <button
-              type="button"
-              onClick={navigateToCreateRoom}
-              className="font-semibold text-primary hover:text-blue-700"
-              aria-label="Create a new room instead"
-            >
-              Create a new room
-            </button>
-          </p>
         </section>
       )}
     </main>
@@ -1457,7 +1458,8 @@ export default function App(): React.ReactElement {
   return (
     <Routes>
       <Route path="/" element={<AppShell />} />
-      <Route path="/create-room" element={<AppShell />} />
+      <Route path="/join" element={<AppShell />} />
+      <Route path="/create-room" element={<Navigate to="/" replace />} />
       <Route path="/:roomId" element={<AppShell />} />
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>
